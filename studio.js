@@ -34,6 +34,22 @@ function assign(k,c){
 keys.forEach((k,i)=>assign(k,demo[k]=paint(i)))
 let back=false
 let W=300,H=300,N=144,spread=72,az=-19,el=54,zoom=1,center=new T.Vector3(),pdf=null,slots=[],version=0
+// A 32-thread plain weave tile. Adjacent warp and weft yarns alternate over and under.
+const linen=document.createElement('canvas');linen.width=linen.height=512
+const lc=linen.getContext('2d'),pixels=lc.createImageData(512,512)
+let seed=5423
+function rnd(){seed=(1664525*seed+1013904223)>>>0;return seed/4294967296}
+const yarn=Array.from({length:64},()=>.89+rnd()*.16)
+for(let y=0;y<512;y++)for(let x=0;x<512;x++){
+ let a=x/16+.052*Math.sin(y*pi/64)+.018*Math.cos(y*pi/16),b=y/16+.061*Math.cos(x*pi/128)
+ let i=Math.floor(a),j=Math.floor(b),u=a-i,v=b-j
+ let warp=Math.sin(pi*u)**.52*yarn[(i+32)%32],weft=Math.sin(pi*v)**.52*yarn[32+(j+32)%32]
+ let z=(i+j)&1?Math.max(warp*(.64+.35*Math.sin(pi*v)),.53*weft):Math.max(weft*(.64+.35*Math.sin(pi*u)),.53*warp)
+ let k=4*(y*512+x);pixels.data.fill(16+208*z+rnd()*27,k,k+3);pixels.data[k+3]=255
+}
+lc.putImageData(pixels,0,0)
+const cloth=new T.CanvasTexture(linen);cloth.wrapS=cloth.wrapT=T.RepeatWrapping;cloth.anisotropy=8
+function fabric(map){let m=material(0xffffff,map);cloth.repeat.set(W/14.4,(H+6)/14.4);m.roughness=.91;m.bumpMap=cloth;m.bumpScale=.16;return m}
 function material(color,map=null){return new T.MeshStandardMaterial({color,map,roughness:.71,side:T.DoubleSide,vertexColors:false})}
 function mesh(group,geometry,m){let o=new T.Mesh(geometry,m);group.add(o);return o}
 function box(group,x,y,z,w,h,d,m){let o=mesh(group,new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);return o}
@@ -55,7 +71,7 @@ function build(){
  if(left){group.position.set(-Tk*s,0,Tk*co);group.rotation.y=pi-a;group.scale.x=-1}
  let count=left?spread/2:(N-spread)/2
  if(!left||angle===180)shadow(group,W+3,H+6)
- let jacket=box(group,(W+6)/2,0,g/2,W-0.01,H+6,g,[board,board,board,board,sheet,material(0xffffff,back?textures.back:textures.cover)])
+ let jacket=box(group,(W+6)/2,0,g/2,W-0.01,H+6,g,[board,board,board,board,sheet,fabric(back?textures.back:textures.cover)])
  let uvCover=jacket.geometry.attributes.uv;for(let j=20;j<24;j++)uvCover.setX(j,1-uvCover.getX(j))
  box(group,1.5,0,g/2,3,H+6,g*.94,board)
  // Curved paper surfaces and cut edges, measured in mm.
@@ -98,16 +114,16 @@ function draw(){
  for(let o of book.children){if(!o.isGroup)continue
  for(let x of [0,W+4])for(let y of [-H/2-3,H/2+3])for(let z of [0,14]){
  let p=new T.Vector3(x,y,z).applyMatrix4(o.matrixWorld).sub(center).applyQuaternion(camera.quaternion.clone().invert())
- d=Math.max(d,p.z+Math.max(Math.abs(p.x)/camera.aspect,Math.abs(p.y))/Math.tan(camera.fov*rad/2)*Math.max(1.19,1+142/stage.clientHeight))
+ d=Math.max(d,p.z+Math.max(Math.abs(p.x)/camera.aspect,Math.abs(p.y))/Math.tan(camera.fov*rad/2)*($('res').value==='4096'?Math.max(1.19,1+142/stage.clientHeight):1.19))
  }}
  if(focus)d=Math.max(H,W/camera.aspect)*.605/Math.tan(camera.fov*rad/2)
  camera.position.sub(center).setLength(d/zoom).add(center);camera.updateMatrixWorld();if(!collecting)renderer.render(scene,camera);$('percent').textContent=Math.round(zoom*100)+'%'
 }
 const shots=[
- ['Обложка · сверху',0,89.999,0,1,0],
+ ['Обложка · сверху',0,89.999,0,.89,0],
  ['Обложка · перспектива',0,54,-19,1,0],
  ['Обложка · деталь',0,24,29,2.25,2],
- ['Разворот · сверху',180,89.999,0,1,0],
+ ['Разворот · сверху',180,89.999,0,.89,0],
  ['Разворот · перспектива',180,54,-19,1,0],
  ['Левая полоса · крупно',180,73,-7,1,-1],
  ['Правая полоса · крупно',180,73,7,1,1]]
@@ -121,8 +137,11 @@ function shot(i){
  build()
 }
 $('shot').onchange=e=>shot(+e.target.value)
-function resize(){let w=stage.clientWidth,h=stage.clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(2,devicePixelRatio));renderer.setSize(w,h);draw()}
-function view(v){focus=0;if(v!==-1)back=false;el=v===90?89.99:v===15?14:54;az=v===90?0:v===15?20:-19;zoom=1
+$('res').onchange=resize
+function resize(){let w=stage.clientWidth,h=stage.clientHeight
+ if($('res').value!=='4096'){w=Math.min(w,h*16/9);h=w*9/16}
+ camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(2,devicePixelRatio));renderer.setSize(w,h);draw()}
+function view(v){if(v===90)return shot($('shot').value=+$('angle').value===0?0:3);focus=0;if(v!==-1)back=false;el=v===90?89.99:v===15?14:54;az=v===90?0:v===15?20:-19;zoom=1
  if(v!==-1)$('angle').value=v===0?0:180
  $('shot').value=({0:1,180:4,90:3})[v]??-1
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',+b.dataset.a===v));build()}
@@ -147,9 +166,15 @@ function size(square,n){W=square?300:210;H=square?300:297;N=n;$('pages').value=N
  $('sq').classList.toggle('active',square);$('a4').classList.toggle('active',!square)
  $('preset').selectedIndex=square&&N===144?0:square&&N===70?1:!square&&N===68?2:3}
 function detach(){back=false;assign('back',null);version++;pdf?.loadingTask.destroy();$('msg').textContent='';pdf=null;slots=[];$('info').textContent='Файлы остаются на устройстве'}
-function preset(i){if(i===3)return;let was=pdf;detach();size(i!==2,[144,70,68][i]);if(was)keys.forEach(k=>assign(k,demo[k]));view(180)}
+function preset(i){if(i===3)return;detach();size(i!==2,[144,70,68][i]);spread=2*Math.floor(N/4);build()}
 $('preset').onchange=e=>preset(e.target.selectedIndex)
-$('sq').onclick=()=>preset(0);$('a4').onclick=()=>preset(2)
+function format(square){
+ W=square?300:210;H=square?300:297
+ $('sq').classList.toggle('active',square);$('a4').classList.toggle('active',!square)
+ $('preset').selectedIndex=square&&N===144?0:square&&N===70?1:!square&&N===68?2:3
+ build()
+}
+$('sq').onclick=()=>format(true);$('a4').onclick=()=>format(false)
 $('pages').onchange=e=>{let old=spread;detach();size(W===300,T.MathUtils.clamp(Math.round(+e.target.value/2)*2,8,256));spread=Math.min(old,N-2);build()}
 $('clear').onclick=()=>{detach();keys.forEach(k=>assign(k,null));build()}
 let pending
@@ -241,7 +266,7 @@ if(!gl)$('reset').insertAdjacentHTML('beforebegin','<small>Лёгкий режи
 
 // Capture the actual triangulated browser meshes, including UVs and mirrored book halves.
 function capture(){
- const w=parseInt($('res').value),data={width:W,height:H,pages:N,spread,bend:+$('bend').value,angle:+$('angle').value,background:scene.background.toArray(),light:sun.position.toArray(),power:sun.intensity,fill:fill.intensity,
+ const w=parseInt($('res').value),data={samples:+$('quality').value,width:W,height:H,pages:N,spread,bend:+$('bend').value,angle:+$('angle').value,background:scene.background.toArray(),light:sun.position.toArray(),power:sun.intensity,fill:fill.intensity,
  resolution:[Math.round(w*Math.min(1,camera.aspect)),Math.round(w/Math.max(1,camera.aspect))],shots:[],sets:{}}
  const old=[el,az,zoom,focus,back,$('angle').value],active=document.querySelector('nav .active')
  function record(name){
@@ -277,8 +302,9 @@ $('blend').onclick=async()=>{
  const project=capture(),images=['cover','left','right','back'].map(k=>[k,textures[k]?.image])
  const {zipSync,strToU8}=await import('./zip.js')
  let files={'scene.json':strToU8(JSON.stringify(project))}
+ files['Artwork/linen.png']=new Uint8Array(await (await new Promise(r=>linen.toBlob(r))).arrayBuffer())
  await Promise.all(['Studio.py','Open.cmd','guide'].map(async name=>{
- let r=await fetch('./'+name+'.txt?v=4');if(!r.ok)throw Error(name)
+ let r=await fetch('./'+name+'.txt?v=5');if(!r.ok)throw Error(name)
  let src=await r.text();files[name==='guide'?'README.txt':name]=strToU8(name==='Open.cmd'?src.replace(/\r?\n/g,'\r\n'):src)
  }))
  for(let [key,c] of images){

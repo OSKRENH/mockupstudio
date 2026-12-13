@@ -28,6 +28,17 @@ class MS_OT_Replace(b.types.Operator,ImportHelper):
         except Exception as err:
             self.report({'ERROR'},str(err));return {'CANCELLED'}
         return {'FINISHED'}
+class MS_OT_Quality(b.types.Operator):
+    bl_idname="mockup.quality"
+    bl_label="Рендер 16×9"
+    samples:b.props.IntProperty()
+    def execute(self,ctx):
+        s=ctx.scene
+        s.render.resolution_x,s.render.resolution_y=(1920,1080) if self.samples==32 else (3840,2160)
+        s.render.resolution_percentage=100
+        s.cycles.samples=self.samples
+        s.cycles.adaptive_threshold={32:.03,128:.008,256:.004}[self.samples]
+        return {'FINISHED'}
 class MS_PT_Tools(b.types.Panel):
     bl_space_type='VIEW_3D'
     bl_region_type='UI'
@@ -42,6 +53,9 @@ class MS_PT_Tools(b.types.Panel):
         ui.label(text='Заменить макет')
         for k,v in labels.items():ui.operator('mockup.replace',text=v,icon='FILE_FOLDER').slot=k
         ui.separator()
+        ui.label(text='Рендер   /   16:9')
+        for n,title in [(32,'Проба · Full HD'),(128,'Студия · 4K'),(256,'Детали · 4K')]:
+            ui.operator('mockup.quality',text=title).samples=n
         ui.prop(ctx.scene.cycles,'samples',text='Сэмплы')
         ui.prop(ctx.scene.cycles,'use_denoising',text='Шумоподавление')
         ui.operator('render.render',text='Рендер   F12',icon='RENDER_STILL')
@@ -63,14 +77,34 @@ def material(name,rgb,slot=None):
         bump.inputs['Strength'].default_value=.21 if slot in ('cover','back') else .095
         bump.inputs['Distance'].default_value=.000043
         wire(coords.outputs['Object'],noise.inputs[0]);wire(noise.outputs[0],bump.inputs['Height']);wire(bump.outputs[0],p.inputs['Normal'])
+    if slot in ('cover','back') or name=='Board':
+        p.inputs['Roughness'].default_value=.88
+        if 'Sheen Weight' in p.inputs:p.inputs['Sheen Weight'].default_value=.12
+        if not slot:
+            coords=nodes.new('ShaderNodeTexCoord');coords.location=(-1040,-180)
+            bump=nodes.new('ShaderNodeBump');bump.location=(-380,-120);wire(bump.outputs[0],p.inputs['Normal'])
+        tile=nodes.new('ShaderNodeTexImage');tile.location=(-700,-520)
+        tile.image=b.data.images.load(str(root/'Artwork/linen.png'),check_existing=True)
+        tile.image.colorspace_settings.name='Non-Color'
+        mapping=nodes.new('ShaderNodeVectorMath');mapping.operation='SCALE';mapping.location=(-950,-520)
+        mapping.inputs['Scale'].default_value=1/.0144
+        tile.projection='BOX'
+        wire(coords.outputs['Object'],mapping.inputs[0]);wire(mapping.outputs[0],tile.inputs[0])
+        bump.inputs['Strength'].default_value=.64;bump.inputs['Distance'].default_value=.00015
+        wire(tile.outputs[0],bump.inputs['Height'])
+        shade=nodes.new('ShaderNodeMixRGB');shade.location=(-280,310);shade.blend_type='MULTIPLY'
+        shade.inputs[0].default_value=.26
+        if slot:wire(tex.outputs[0],shade.inputs[1])
+        else:shade.inputs[1].default_value=(*rgb,1)
+        wire(tile.outputs[0],shade.inputs[2]);wire(shade.outputs[0],p.inputs['Base Color'])
     return m
 def setup():
     b.ops.wm.read_factory_settings(use_empty=True)
-    s=b.context.scene;s.render.engine='CYCLES';s.cycles.samples=128
+    s=b.context.scene;s.render.engine='CYCLES';s.cycles.samples=cfg['samples']
     import _cycles
     support=getattr(_cycles,'with_openimagedenoise',True)
     s.cycles.use_denoising=bool(support() if callable(support) else support)
-    s.cycles.adaptive_threshold=.008;s.cycles.max_bounces=5
+    s.cycles.adaptive_threshold={32:.03,128:.008,256:.004}[cfg['samples']];s.cycles.max_bounces=5
     s.view_settings.view_transform='Standard'
     s.render.resolution_x,s.render.resolution_y=cfg['resolution'];s.render.resolution_percentage=100
     s.render.filepath='//Render/Book_';s.unit_settings.system='METRIC';s.unit_settings.length_unit='MILLIMETERS'
@@ -119,7 +153,8 @@ def setup():
                 sp=a.spaces.active;sp.region_3d.view_perspective='CAMERA';sp.overlay.show_overlays=False;sp.shading.color_type='TEXTURE';sp.shading.light='STUDIO'
                 sp.clip_start=.001;sp.region_3d.view_camera_zoom=8
     for m in mats.values():m.node_tree.nodes['Artwork'].image.filepath='//Artwork/'+m.name.split()[-1]+'.png'
+    b.data.images['linen.png'].filepath='//Artwork/linen.png'
     b.ops.wm.save_as_mainfile(filepath=str(target),relative_remap=False)
 if target.exists():b.ops.wm.open_mainfile(filepath=str(target))
 else:setup()
-for cls in (MS_OT_View,MS_OT_Replace,MS_PT_Tools):b.utils.register_class(cls)
+for cls in (MS_OT_View,MS_OT_Replace,MS_OT_Quality,MS_PT_Tools):b.utils.register_class(cls)
