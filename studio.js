@@ -79,7 +79,9 @@ function build(){
  function point(i,u,v){
  let h=g+t*i,q=i/count,arc=s*(.8+Math.sqrt(q)*bend*W*.081),z=h+arc*(1-Math.exp(-u*23))*Math.exp(-u*3.4)+s*q*u**5*(.9+.65*v**6)
  let start=-h*s,dx=(h*s+arc*.66)*(1-Math.exp(-u*24))
- return [start+u*(W-arc*.14)+dx,v*H/2,z-h*(1-co)*Math.exp(-u*44)]
+ // Both halves share the spine normal. Keep the fold above the spine and hinges.
+ const lift=1.8*s*Math.exp(-16*u)
+ return [start+u*(W-arc*.14)+dx+co*lift,v*H/2,z-h*(1-co)*Math.exp(-u*44)+s*lift]
  }
  function strip(A,B,n,color1,color2){
  let base=verts.length/3
@@ -304,7 +306,7 @@ $('blend').onclick=async()=>{
  let files={'scene.json':strToU8(JSON.stringify(project))}
  files['Artwork/linen.png']=new Uint8Array(await (await new Promise(r=>linen.toBlob(r))).arrayBuffer())
  await Promise.all(['Studio.py','Open.cmd','guide'].map(async name=>{
- let r=await fetch('./'+name+'.txt?v=5');if(!r.ok)throw Error(name)
+ let r=await fetch('./'+name+'.txt?v=6');if(!r.ok)throw Error(name)
  let src=await r.text();files[name==='guide'?'README.txt':name]=strToU8(name==='Open.cmd'?src.replace(/\r?\n/g,'\r\n'):src)
  }))
  for(let [key,c] of images){
