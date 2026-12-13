@@ -1,6 +1,7 @@
 import * as T from './three.js'
 const $=id=>document.getElementById(id),stage=$('stage'),pi=Math.PI,rad=pi/180
-const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true})
+const surface=document.createElement('canvas'),gl=surface.getContext('webgl2',{antialias:true,alpha:true,preserveDrawingBuffer:true})
+const renderer=gl?new T.WebGLRenderer({canvas:surface,context:gl,antialias:true,alpha:true,preserveDrawingBuffer:true}):fallback()
 const canvas=renderer.domElement,scene=new T.Scene(),camera=new T.PerspectiveCamera(29,1,1,9000),book=new T.Group()
 stage.append(canvas);scene.add(book);camera.up.set(0,0,1)
 const sun=new T.DirectionalLight(0xfffaf1,1.66),fill=new T.HemisphereLight(0xffffff,0xaaa9a5,1.65)
@@ -173,3 +174,43 @@ $('pdf').onchange=async e=>{
  finally{$('msg').textContent=''}
 }
 scene.background=new T.Color($('bg').value);build();resize();new ResizeObserver(resize).observe(stage);$('msg').textContent=''
+
+function fallback(){
+ const domElement=document.createElement('canvas'),ctx=domElement.getContext('2d')
+ let ratio=1
+ return {domElement,setPixelRatio(r){ratio=r},setSize(w,h,css=true){domElement.width=w*ratio;domElement.height=h*ratio;if(css){domElement.style.width=w+'px';domElement.style.height=h+'px'}},render(scene,camera){
+ let w=domElement.width,h=domElement.height
+ ctx.fillStyle=scene.background?.getStyle()||'#e6e5e2';ctx.fillRect(0,0,w,h)
+ scene.updateMatrixWorld();camera.updateMatrixWorld()
+ function project(o,x,y,z){let v=new T.Vector3(x,y,z).applyMatrix4(o.matrixWorld).project(camera);return [(1+v.x)*w/2,(1-v.y)*h/2]}
+ function path(a){ctx.beginPath();for(let p of a)ctx.lineTo(...p);ctx.closePath()}
+ function quad(o,z,k=0){return [[0,H/2+k],[W+k,H/2+k],[W+k,-H/2-k],[0,-H/2-k]].map(([x,y])=>project(o,x,y,z))}
+ function panel(o,img,point){
+ let n=64
+ for(let i=0;i<n;i++){
+ let u=i/n,v=(i+1)/n,A=point(u,1),B=point(v,1),C=point(v,-1),D=point(u,-1)
+ ctx.save();path([A,B,C,D]);ctx.fillStyle='#f9f8f2';if(!img)ctx.fill()
+ if(img){
+ let r=(B[0]-A[0]),s=B[1]-A[1],over=1.8/Math.max(1,Math.hypot(r,s))
+ ctx.save();path([A,[B[0]+r*over,B[1]+s*over],[C[0]+r*over,C[1]+s*over],D]);ctx.clip()
+ ctx.transform(r,s,D[0]-A[0],D[1]-A[1],A[0],A[1])
+ ctx.drawImage(img,-i,-.003,n,1.008);ctx.restore()
+ }
+ ctx.fillStyle='rgba(12,9,4,'+(.34*Math.exp(-u*30)+[.026,.13,.0][$('light').selectedIndex]*u)+')';ctx.fill();ctx.restore()
+ }}
+ let groups=book.children.filter(o=>o.isGroup),angle=+$('angle').value
+ for(let [i,o] of groups.entries()){
+ if(!i||angle===180){ctx.save();ctx.shadowBlur=w*.028;ctx.shadowOffsetY=w*.012;ctx.shadowColor='#0005';path(quad(o,0,3));ctx.fillStyle='#aaa';ctx.fill();ctx.restore()}
+ let z=4.6+.13*(i?spread/2:(N-spread)/2)
+ let top=quad(o,z),low=quad(o,0,3)
+ path(low);ctx.fillStyle='#c8c6c1';ctx.fill()
+ for(let j=0;j<4;j++){let k=(j+1)%4;path([low[j],low[k],top[k],top[j]]);ctx.fillStyle='#cfccc5';ctx.fill()}
+ let outside=i&&new T.Vector3(0,0,1).applyQuaternion(o.quaternion).dot(camera.position.clone().sub(o.position))<0
+ if(outside){panel(o,textures[back?'back':'cover']?.image,(u,v)=>project(o,u*W,v*H/2,0));continue}
+ let pos=o.children.at(-1).geometry.attributes.position
+ panel(o,textures[i?'left':'right']?.image,(u,v)=>{let j=(v===1?0:20*129)+Math.round((i?1-u:u)*128);return project(o,pos.getX(j),pos.getY(j),pos.getZ(j))})
+ }
+ }}
+}
+
+if(!gl)$('reset').insertAdjacentHTML('beforebegin','<small>Лёгкий режим</small>')
