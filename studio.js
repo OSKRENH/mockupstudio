@@ -1,0 +1,170 @@
+import * as T from './three.js'
+const $=id=>document.getElementById(id),stage=$('stage'),pi=Math.PI,rad=pi/180
+const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true})
+const canvas=renderer.domElement,scene=new T.Scene(),camera=new T.PerspectiveCamera(29,1,1,9000),book=new T.Group()
+stage.append(canvas);scene.add(book);camera.up.set(0,0,1)
+const sun=new T.DirectionalLight(0xfffaf1,1.66),fill=new T.HemisphereLight(0xffffff,0xaaa9a5,1.65)
+fill.position.set(0,0,1);sun.position.set(-350,380,700);scene.add(sun,fill)
+const textures={},demo={},keys=['cover','left','right']
+function paint(i){
+ const c=document.createElement('canvas');c.width=c.height=1800
+ const g=c.getContext('2d'),blue='#2636ee',cream='#f3f1e8'
+ g.fillStyle=i===1?cream:blue;g.fillRect(0,0,1800,1800)
+ g.fillStyle=g.strokeStyle=i===1?'#151515':cream
+ const type=(s,x,y,n)=>{g.font=n+'px Arial';g.letterSpacing=-n*.06+'px';g.fillText(s,x,y)}
+ type('Forma®',86,124,52);type('Studies in space',1350,124,48)
+ if(i!==2){
+ type(i?'Fold':'Forma',52,730,i?613:538)
+ g.fillStyle=i?blue:cream
+ for(let j=0;j<52;j++){let y=1060+Math.cos(j*.113)*136;g.fillRect(88+31.5*j,y,23,340)}
+ }else{
+ g.save();g.translate(900,900);g.lineWidth=7
+ for(let j=0;j<62;j++){g.rotate(.045);g.beginPath();g.ellipse(0,0,712,180+3*j,0,0,2*pi);g.stroke()}g.restore()
+ }
+ type(i===2?'Fig. 02     /     Rotation':'Structure, material and light',86,1710,42);type('0'+(i+1),1640,1710,42);return c
+}
+function assign(k,c){
+ textures[k]?.dispose();textures[k]=null
+ if(c){let t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;textures[k]=t}
+ let thumb=document.createElement('canvas');thumb.width=thumb.height=160;if(c)thumb.getContext('2d').drawImage(c,0,0,160,160)
+ $(k).style.backgroundImage=c?'url('+thumb.toDataURL()+')':''
+}
+keys.forEach((k,i)=>assign(k,demo[k]=paint(i)))
+let W=300,H=300,N=144,spread=2,az=-19,el=54,zoom=1,center=new T.Vector3(),pdf=null,slots=[],version=0
+function material(color,map=null){return new T.MeshStandardMaterial({color,map,roughness:.71,side:T.DoubleSide,vertexColors:false})}
+function mesh(group,geometry,m){let o=new T.Mesh(geometry,m);group.add(o);return o}
+function box(group,x,y,z,w,h,d,m){let o=mesh(group,new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);return o}
+function shadow(group,w,h){
+ let c=document.createElement('canvas');c.width=c.height=512;let g=c.getContext('2d')
+ for(let [blur,a,offset] of [[22,.21,12],[6,.26,4],[2,.19,1]]){
+ g.filter='blur('+blur+'px)';g.fillStyle='rgba(20,15,12,'+a+')';g.fillRect(56+offset,56+offset,400,400)}
+ let o=mesh(group,new T.PlaneGeometry(w*1.28,h*1.28),new T.MeshBasicMaterial({map:new T.CanvasTexture(c),transparent:true,depthWrite:false}));o.position.set(w/2,0,-.15)
+}
+function build(){
+ book.traverse(o=>{if(o.geometry){o.geometry.dispose();for(let m of [].concat(o.material)){if(m.transparent)m.map?.dispose();m.dispose()}}});book.clear()
+ let angle=+$('angle').value,a=angle*rad,s=Math.sin(a/2),co=Math.cos(a/2),g=2.3,t=.13,Tk=N/2*t+2*g,bend=+$('bend').value/100
+ $('deg').value=angle+'°';$('curv').value=Math.round(bend*100)+'%';$('counter').textContent=angle===0?'Обложка':spread+' — '+(spread+1)+' / '+N
+ $('prev').disabled=spread<=2;$('next').disabled=spread>=N-2
+ let sheet=material(0xf6f4ea),board=material(0xd8d6cf)
+ for(let left of [false,true]){
+ let group=new T.Group();book.add(group)
+ if(left){group.position.set(-Tk*s,0,Tk*co);group.rotation.y=pi-a;group.scale.x=-1}
+ let count=left?spread/2:(N-spread)/2
+ if(!left||angle===180)shadow(group,W+3,H+6)
+ let jacket=box(group,(W+6)/2,0,g/2,W-0.01,H+6,g,[board,board,board,board,sheet,material(0xffffff,textures.cover)])
+ box(group,1.5,0,g/2,3,H+6,g*.94,board)
+ // Curved paper surfaces and cut edges, measured in mm.
+ let verts=[],colors=[],uv=[],faces=[]
+ function point(i,u,v){
+ let h=g+t*i,q=i/count,arc=s*(.8+Math.sqrt(q)*bend*W*.081),z=h+arc*(1-Math.exp(-u*23))*Math.exp(-u*3.4)+s*q*u**5*(.9+.65*v**6)
+ let start=-h*s,dx=(h*s+arc*.66)*(1-Math.exp(-u*24))
+ return [start+u*(W-arc*.14)+dx,v*H/2,z-h*(1-co)*Math.exp(-u*44)]
+ }
+ function strip(A,B,n,color1,color2){
+ let base=verts.length/3
+ for(let j=0;j<=n;j++){let u=j/n;verts.push(...A(u),...B(u));colors.push(color1,color1,color1,color2,color2,color2)
+ let k=base+2*j;if(j)faces.push(k-2,k-1,k,k,k-1,k+1)}
+ }
+ for(let i=0;i<count;i++){
+ for(let v of [-1,1])strip(u=>point(i,u,v),u=>point(i+1,u,v),56,.43,.91)
+ strip(v=>point(i,1,2*v-1),v=>point(i+1,1,2*v-1),10,.51,.95)
+ }
+ let sides=new T.BufferGeometry();sides.setAttribute('position',new T.Float32BufferAttribute(verts,3));sides.setAttribute('color',new T.Float32BufferAttribute(colors,3));sides.setIndex(faces);sides.computeVertexNormals()
+ let edge=material(0xebe8df);edge.vertexColors=true;mesh(group,sides,edge)
+ let geo=new T.PlaneGeometry(1,1,128,20),pos=geo.attributes.position,shades=[]
+ for(let i=0;i<pos.count;i++){
+ let u=geo.attributes.uv.getX(i),v=geo.attributes.uv.getY(i)
+ pos.setXYZ(i,...point(count,u,2*v-1));if(left)geo.attributes.uv.setX(i,1-u)
+ let c=1-.48*Math.exp(-u*47)*s;shades.push(c,c,c)}
+ geo.setAttribute('color',new T.Float32BufferAttribute(shades,3));geo.computeVertexNormals()
+ let mat=material(0xffffff,textures[left?'left':'right']);mat.vertexColors=true;mesh(group,geo,mat)
+ }
+ let spine=box(book,-Tk*s/2,0,Tk*co/2,1.7,H+6,Tk,board);spine.rotation.y=-a/2
+ center=new T.Box3().setFromObject(book).getCenter(new T.Vector3())
+ center.x=(W+W*Math.cos(a)-Tk*s)/2;center.y=0;draw()
+}
+function draw(){
+ let a=az*rad,e=el*rad
+ camera.position.set(Math.sin(a)*Math.cos(e),-Math.cos(a)*Math.cos(e),Math.sin(e)).multiplyScalar(1000).add(center);camera.lookAt(center);camera.updateMatrixWorld()
+ let d=0
+ for(let o of book.children){if(!o.isGroup)continue
+ for(let x of [0,W+4])for(let y of [-H/2-3,H/2+3])for(let z of [0,14]){
+ let p=new T.Vector3(x,y,z).applyMatrix4(o.matrixWorld).sub(center).applyQuaternion(camera.quaternion.clone().invert())
+ d=Math.max(d,p.z+Math.max(Math.abs(p.x)/camera.aspect,Math.abs(p.y))/Math.tan(camera.fov*rad/2)*Math.max(1.19,1+142/stage.clientHeight))
+ }}
+ camera.position.sub(center).setLength(d/zoom).add(center);renderer.render(scene,camera);$('percent').textContent=Math.round(zoom*100)+'%'
+}
+function resize(){let w=stage.clientWidth,h=stage.clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(2,devicePixelRatio));renderer.setSize(w,h);draw()}
+function view(v){el=v===90?89.99:v===15?14:54;az=v===90?0:v===15?20:-19;zoom=1
+ if(v!==-1)$('angle').value=v===0?0:180
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',+b.dataset.a===v));build()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>view(+b.dataset.a))
+$('reset').onclick=()=>view(-1)
+let pointers=new Map(),length=()=>{let [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)}
+function scale(f){zoom=T.MathUtils.clamp(zoom*f,.6,3);draw()}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e)}
+canvas.onpointermove=e=>{let p=pointers.get(e.pointerId);if(!p)return
+ let l=pointers.size===2?length():0;pointers.set(e.pointerId,e)
+ if(l)return scale(length()/l)
+ az-=(e.x-p.x)*.33;el=T.MathUtils.clamp(el+(e.y-p.y)*.32,5,89.99);draw()}
+canvas.onlostpointercapture=e=>pointers.delete(e.pointerId)
+canvas.onwheel=e=>{e.preventDefault();scale(Math.exp(-e.deltaY*.001))}
+$('plus').onclick=()=>scale(1.15);$('minus').onclick=()=>scale(1/1.15)
+$('angle').oninput=$('bend').oninput=build
+$('bg').oninput=e=>{scene.background=new T.Color(e.target.value);draw()}
+$('light').onchange=e=>{let i=e.target.selectedIndex;sun.position.set(...[[-350,380,700],[780,0,320],[0,0,900]][i]);sun.intensity=[1.66,2.4,.65][i];fill.intensity=[1.65,1.55,2.55][i];draw()}
+$('save').onclick=()=>{let w=parseInt($('res').value);renderer.setPixelRatio(1);renderer.setSize(Math.round(w*Math.min(1,camera.aspect)),Math.round(w/Math.max(1,camera.aspect)),false);draw()
+ canvas.toBlob(b=>{let a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='Mockup-'+W+'-'+spread+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000)});resize()}
+function size(square,n){W=square?300:210;H=square?300:297;N=n;$('pages').value=N;spread=2
+ $('sq').classList.toggle('active',square);$('a4').classList.toggle('active',!square)
+ $('preset').selectedIndex=square&&N===144?0:square&&N===70?1:!square&&N===68?2:3}
+function detach(){version++;pdf?.destroy();pdf=null;slots=[];$('info').textContent='Файлы остаются на устройстве'}
+function preset(i){if(i===3)return;detach();size(i!==2,[144,70,68][i]);keys.forEach(k=>assign(k,demo[k]));view(180)}
+$('preset').onchange=e=>preset(e.target.selectedIndex)
+$('sq').onclick=()=>preset(0);$('a4').onclick=()=>preset(2)
+$('pages').onchange=e=>{let old=spread;detach();size(W===300,T.MathUtils.clamp(Math.round(+e.target.value/2)*2,8,256));spread=Math.min(old,N-2);build()}
+$('clear').onclick=()=>{detach();keys.forEach(k=>assign(k,null));build()}
+let pending
+keys.forEach(k=>$(k).onclick=()=>{pending=k;$('image').click()})
+$('image').onchange=async e=>{let f=e.target.files[0];if(!f)return;e.target.value=''
+ try{let im=await createImageBitmap(f),c=document.createElement('canvas');c.width=Math.min(3200,im.width);c.height=Math.min(3200,im.height);c.getContext('2d').drawImage(im,0,0,c.width,c.height);im.close();assign(pending,c);view(pending==='cover'?0:180)}catch{$('info').textContent='Ошибка чтения изображения'}}
+async function show(){
+ let id=++version,doc=pdf
+ if(!doc)return build()
+ $('msg').textContent='Загрузка разворота…'
+ try{
+ const cache=new Map()
+ async function render(slot){
+ if(!slot)return null
+ let {page,half,bleed}=slot
+ if(!cache.has(page)){
+ let p=await doc.getPage(page),v=p.getViewport({scale:1}),viewport=p.getViewport({scale:Math.min(3,3600/v.width,2300/v.height)})
+ let c=document.createElement('canvas');c.width=Math.round(viewport.width);c.height=Math.round(viewport.height)
+ await p.render({canvasContext:c.getContext('2d'),viewport}).promise;cache.set(page,c);p.cleanup()}
+ let src=cache.get(page),b=bleed?Math.round(src.height*3/303):0,c=document.createElement('canvas');c.width=Math.round((src.width-2*b)/(half===null?1:2));c.height=src.height-2*b;c.getContext('2d').drawImage(src,-b-(half||0)*c.width,-b);return c}
+ let l=await render(slots[spread-1]),r=await render(slots[spread]);if(id!==version)return
+ assign('left',l);assign('right',r);build()
+ }catch(err){if(id===version)$('info').textContent='Не удалось прочитать разворот';console.error(err)}
+ finally{if(id===version)$('msg').textContent=''}
+}
+for(let [k,d] of [['prev',-2],['next',2]])$(k).onclick=()=>{spread=T.MathUtils.clamp(spread+d,2,N-2);$('angle').value=180;show()}
+$('load').onclick=()=>$('pdf').click()
+$('pdf').onchange=async e=>{
+ let f=e.target.files[0];if(!f)return;e.target.value='';$('msg').textContent='Читаю PDF…'
+ try{
+ const lib=await import('./pdf.min.mjs');lib.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.min.mjs',import.meta.url).href
+ let doc=await lib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise,list=[],square
+ for(let i=1;i<=doc.numPages;i++){
+ let p=await doc.getPage(i),{width:w,height:h}=p.getViewport({scale:1}),ratio=w/h
+ let wide=ratio>1.2,bleed=Math.abs(h*25.4/72-303)<.6
+ if(i===1)square=(wide?ratio/2:ratio)>.86
+ for(let half of wide?[0,1]:[null])list.push({page:i,half,bleed})
+ }
+ if(list.length>256){doc.destroy();throw Error('Максимум 256 страниц')}
+ detach();pdf=doc;slots=list;size(square,Math.max(8,2*Math.ceil(list.length/2)))
+ $('info').textContent=doc.numPages+' стр. PDF · '+list.length+' полос'+(N>list.length?' + '+(N-list.length)+' пуст.':'')
+ assign('cover',null);view(180);await show()
+ }catch(err){console.error(err);$('info').textContent=err.message.slice(0,90)}
+ finally{$('msg').textContent=''}
+}
+scene.background=new T.Color($('bg').value);build();resize();new ResizeObserver(resize).observe(stage);$('msg').textContent=''
