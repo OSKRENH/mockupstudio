@@ -1,0 +1,10 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+set "BL="
+for /f "delims=" %%B in ('where blender.exe 2^>nul') do if not defined BL set "BL=%%B"
+for /d %%D in ("%ProgramFiles%\Blender Foundation\Blender *") do if exist "%%D\blender.exe" set "BL=%%D\blender.exe"
+if not defined BL for /f "delims=" %%B in ('powershell -NoProfile -Command "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object Windows.Forms.OpenFileDialog; $d.Filter='Blender|blender.exe'; if($d.ShowDialog() -eq 'OK'){$d.FileName}"') do set "BL=%%B"
+if not defined BL exit /b 1
+"%BL%" --factory-startup --python-exit-code 1 --python "%~dp0Studio.py"
+if errorlevel 1 pause

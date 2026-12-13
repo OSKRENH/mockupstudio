@@ -43,6 +43,7 @@ function shadow(group,w,h){
  g.filter='blur('+blur+'px)';g.fillStyle='rgba(20,15,12,'+a+')';g.fillRect(56+offset,56+offset,400,400)}
  let o=mesh(group,new T.PlaneGeometry(w*1.28,h*1.28),new T.MeshBasicMaterial({map:new T.CanvasTexture(c),transparent:true,depthWrite:false}));o.position.set(w/2,0,-.15)
 }
+let focus=0,collecting=false
 function build(){
  book.traverse(o=>{if(o.geometry){o.geometry.dispose();for(let m of [].concat(o.material)){if(m.transparent)m.map?.dispose();m.dispose()}}});book.clear()
  let angle=+$('angle').value,a=angle*rad,s=Math.sin(a/2),co=Math.cos(a/2),g=2.3,t=.13,Tk=N/2*t+2*g,bend=+$('bend').value/100
@@ -85,7 +86,10 @@ function build(){
  }
  let spine=box(book,-Tk*s/2,0,Tk*co/2,1.7,H+6,Tk,board);spine.rotation.y=-a/2
  center=new T.Box3().setFromObject(book).getCenter(new T.Vector3())
- center.x=(W+W*Math.cos(a)-Tk*s)/2;center.y=0;draw()
+ center.x=(W+Math.min(0,W*Math.cos(a))-Tk*s)/2;center.y=0
+ if(focus===1||focus===-1)center.set(focus*W*.5-Tk/2,0,Tk/2+6)
+ if(focus===2)center.set(.67*W,-.32*H,Tk)
+ draw()
 }
 function draw(){
  let a=az*rad,e=el*rad
@@ -96,25 +100,45 @@ function draw(){
  let p=new T.Vector3(x,y,z).applyMatrix4(o.matrixWorld).sub(center).applyQuaternion(camera.quaternion.clone().invert())
  d=Math.max(d,p.z+Math.max(Math.abs(p.x)/camera.aspect,Math.abs(p.y))/Math.tan(camera.fov*rad/2)*Math.max(1.19,1+142/stage.clientHeight))
  }}
- camera.position.sub(center).setLength(d/zoom).add(center);renderer.render(scene,camera);$('percent').textContent=Math.round(zoom*100)+'%'
+ if(focus)d=Math.max(H,W/camera.aspect)*.605/Math.tan(camera.fov*rad/2)
+ camera.position.sub(center).setLength(d/zoom).add(center);camera.updateMatrixWorld();if(!collecting)renderer.render(scene,camera);$('percent').textContent=Math.round(zoom*100)+'%'
 }
+const shots=[
+ ['Обложка · сверху',0,89.999,0,1,0],
+ ['Обложка · перспектива',0,54,-19,1,0],
+ ['Обложка · деталь',0,24,29,2.25,2],
+ ['Разворот · сверху',180,89.999,0,1,0],
+ ['Разворот · перспектива',180,54,-19,1,0],
+ ['Левая полоса · крупно',180,73,-7,1,-1],
+ ['Правая полоса · крупно',180,73,7,1,1]]
+shots.forEach(([title],i)=>$('shot').add(new Option(title,i)))
+$('shot').value=4
+function custom(){$('shot').value=-1;document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'))}
+function shot(i){
+ if(i<0)return custom()
+ let [title,angle,e,a,z,f]=shots[i];back=false;el=e;az=a;zoom=z;focus=f;$('angle').value=angle
+ document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',+b.dataset.a===[0,0,0,90,180,180,180][i]))
+ build()
+}
+$('shot').onchange=e=>shot(+e.target.value)
 function resize(){let w=stage.clientWidth,h=stage.clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(2,devicePixelRatio));renderer.setSize(w,h);draw()}
-function view(v){if(v!==-1)back=false;el=v===90?89.99:v===15?14:54;az=v===90?0:v===15?20:-19;zoom=1
+function view(v){focus=0;if(v!==-1)back=false;el=v===90?89.99:v===15?14:54;az=v===90?0:v===15?20:-19;zoom=1
  if(v!==-1)$('angle').value=v===0?0:180
+ $('shot').value=({0:1,180:4,90:3})[v]??-1
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',+b.dataset.a===v));build()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>view(+b.dataset.a))
 $('reset').onclick=()=>view(-1)
 let pointers=new Map(),length=()=>{let [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)}
-function scale(f){zoom=T.MathUtils.clamp(zoom*f,.6,3);draw()}
+function scale(f){custom();zoom=T.MathUtils.clamp(zoom*f,.6,3);draw()}
 canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,e)}
 canvas.onpointermove=e=>{let p=pointers.get(e.pointerId);if(!p)return
  let l=pointers.size===2?length():0;pointers.set(e.pointerId,e)
  if(l)return scale(length()/l)
- az-=(e.x-p.x)*.33;el=T.MathUtils.clamp(el+(e.y-p.y)*.32,5,89.99);draw()}
+ custom();az-=(e.x-p.x)*.33;el=T.MathUtils.clamp(el+(e.y-p.y)*.32,5,89.99);draw()}
 canvas.onlostpointercapture=e=>pointers.delete(e.pointerId)
 canvas.onwheel=e=>{e.preventDefault();scale(Math.exp(-e.deltaY*.001))}
 $('plus').onclick=()=>scale(1.15);$('minus').onclick=()=>scale(1/1.15)
-$('angle').oninput=$('bend').oninput=build
+$('angle').oninput=()=>{custom();focus=0;back=false;build()};$('bend').oninput=build
 $('bg').oninput=e=>{scene.background=new T.Color(e.target.value);draw()}
 $('light').onchange=e=>{let i=e.target.selectedIndex;sun.position.set(...[[-350,380,700],[780,0,320],[0,0,900]][i]);sun.intensity=[1.66,2.4,.65][i];fill.intensity=[1.65,1.55,2.55][i];draw()}
 $('save').onclick=()=>{let w=parseInt($('res').value);renderer.setPixelRatio(1);renderer.setSize(Math.round(w*Math.min(1,camera.aspect)),Math.round(w/Math.max(1,camera.aspect)),false);draw()
@@ -214,3 +238,57 @@ function fallback(){
 }
 
 if(!gl)$('reset').insertAdjacentHTML('beforebegin','<small>Лёгкий режим</small>')
+
+// Capture the actual triangulated browser meshes, including UVs and mirrored book halves.
+function capture(){
+ const w=parseInt($('res').value),data={width:W,height:H,pages:N,spread,bend:+$('bend').value,angle:+$('angle').value,background:scene.background.toArray(),light:sun.position.toArray(),power:sun.intensity,fill:fill.intensity,
+ resolution:[Math.round(w*Math.min(1,camera.aspect)),Math.round(w/Math.max(1,camera.aspect))],shots:[],sets:{}}
+ const old=[el,az,zoom,focus,back,$('angle').value],active=document.querySelector('nav .active')
+ function record(name){
+  let key=$('angle').value+(back?'back':'')
+  data.shots.push({name,key,location:camera.position.toArray(),rotation:camera.quaternion.toArray(),fov:camera.fov})
+  if(data.sets[key])return
+  const items=data.sets[key]=[]
+  book.updateMatrixWorld(true)
+  book.traverse(o=>{
+   if(!o.geometry||o.material.transparent)return
+   const geo=o.geometry,att=geo.attributes,side=o.parent===book.children[1]?'left':'right'
+   let tag=Array.isArray(o.material)?'board':att.color?(att.uv?'page':'edges'):o.parent===book?'spine':'hinge'
+   let verts=[],idx=Array.from(geo.index.array),point=new T.Vector3()
+   for(let j=0;j<att.position.count;j++){
+    point.fromBufferAttribute(att.position,j).applyMatrix4(o.matrixWorld)
+    verts.push(point.toArray().map(n=>Math.round(n*1e5)/1e8))
+   }
+   if(o.matrixWorld.determinant()<0)for(let j=0;j<idx.length;j+=3)[idx[j],idx[j+2]]=[idx[j+2],idx[j]]
+   items.push({side,tag,verts,idx,uv:att.uv?Array.from(att.uv.array):null,art:tag==='page'?side:tag==='board'?(side==='left'?(back?'back':'cover'):'back'):null})
+  })
+ }
+ collecting=true
+ try{draw();record('Моя камера');shots.forEach(([title],i)=>{shot(i);record(title)})}
+ finally{[el,az,zoom,focus,back,$('angle').value]=old;collecting=false;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b===active));build()}
+ return data
+}
+$('blend').onclick=async()=>{
+ const btn=$('blend'),hint=$('hint')
+ hint.hidden=false
+ if($('msg').textContent){hint.textContent='Дождитесь загрузки разворота';return}
+ btn.disabled=true;hint.textContent='Собираю проект…'
+ try{
+ const project=capture(),images=['cover','left','right','back'].map(k=>[k,textures[k]?.image])
+ const {zipSync,strToU8}=await import('./zip.js')
+ let files={'scene.json':strToU8(JSON.stringify(project))}
+ await Promise.all(['Studio.py','Open.cmd','guide'].map(async name=>{
+ let r=await fetch('./'+name+'.txt?v=4');if(!r.ok)throw Error(name)
+ let src=await r.text();files[name==='guide'?'README.txt':name]=strToU8(name==='Open.cmd'?src.replace(/\r?\n/g,'\r\n'):src)
+ }))
+ for(let [key,c] of images){
+  if(!c){c=document.createElement('canvas');c.width=project.width;c.height=project.height;let g=c.getContext('2d');g.fillStyle='white';g.fillRect(0,0,c.width,c.height)}
+  let blob=await new Promise(resolve=>c.toBlob(resolve))
+  files['Artwork/'+key+'.png']=[new Uint8Array(await blob.arrayBuffer()),{level:0}]
+ }
+ let link=document.createElement('a');link.href=URL.createObjectURL(new Blob([zipSync(files,{level:4})],{type:'application/zip'}))
+ link.download='Mockup-'+project.width+'-'+project.spread+'.zip';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),60000)
+ hint.textContent='Распакуйте ZIP и запустите Open.cmd. В Blender нажмите N → Mockup.'
+ }catch(err){console.error(err);hint.textContent='Не удалось собрать проект. Обновите страницу и повторите экспорт.'}
+ finally{btn.disabled=false}
+}
