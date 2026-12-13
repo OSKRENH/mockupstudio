@@ -26,11 +26,13 @@ function paint(i){
 function assign(k,c){
  textures[k]?.dispose();textures[k]=null
  if(c){let t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;textures[k]=t}
+ if(k==='back')return
  let thumb=document.createElement('canvas');thumb.width=thumb.height=160;if(c)thumb.getContext('2d').drawImage(c,0,0,160,160)
  $(k).style.backgroundImage=c?'url('+thumb.toDataURL()+')':''
 }
 keys.forEach((k,i)=>assign(k,demo[k]=paint(i)))
-let W=300,H=300,N=144,spread=2,az=-19,el=54,zoom=1,center=new T.Vector3(),pdf=null,slots=[],version=0
+let back=false
+let W=300,H=300,N=144,spread=72,az=-19,el=54,zoom=1,center=new T.Vector3(),pdf=null,slots=[],version=0
 function material(color,map=null){return new T.MeshStandardMaterial({color,map,roughness:.71,side:T.DoubleSide,vertexColors:false})}
 function mesh(group,geometry,m){let o=new T.Mesh(geometry,m);group.add(o);return o}
 function box(group,x,y,z,w,h,d,m){let o=mesh(group,new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);return o}
@@ -43,15 +45,16 @@ function shadow(group,w,h){
 function build(){
  book.traverse(o=>{if(o.geometry){o.geometry.dispose();for(let m of [].concat(o.material)){if(m.transparent)m.map?.dispose();m.dispose()}}});book.clear()
  let angle=+$('angle').value,a=angle*rad,s=Math.sin(a/2),co=Math.cos(a/2),g=2.3,t=.13,Tk=N/2*t+2*g,bend=+$('bend').value/100
- $('deg').value=angle+'°';$('curv').value=Math.round(bend*100)+'%';$('counter').textContent=angle===0?'Обложка':spread+' — '+(spread+1)+' / '+N
- $('prev').disabled=spread<=2;$('next').disabled=spread>=N-2
+ $('deg').value=angle+'°';$('curv').value=Math.round(bend*100)+'%';$('counter').textContent=angle===0?(back?'Задняя обложка':'Обложка'):spread+' — '+(spread+1)+' / '+N
+ $('jump').value=spread;$('jump').max=N;$('prev').disabled=spread<=2;$('next').disabled=spread>=N-2
  let sheet=material(0xf6f4ea),board=material(0xd8d6cf)
  for(let left of [false,true]){
  let group=new T.Group();book.add(group)
  if(left){group.position.set(-Tk*s,0,Tk*co);group.rotation.y=pi-a;group.scale.x=-1}
  let count=left?spread/2:(N-spread)/2
  if(!left||angle===180)shadow(group,W+3,H+6)
- let jacket=box(group,(W+6)/2,0,g/2,W-0.01,H+6,g,[board,board,board,board,sheet,material(0xffffff,textures.cover)])
+ let jacket=box(group,(W+6)/2,0,g/2,W-0.01,H+6,g,[board,board,board,board,sheet,material(0xffffff,back?textures.back:textures.cover)])
+ let uvCover=jacket.geometry.attributes.uv;for(let j=20;j<24;j++)uvCover.setX(j,1-uvCover.getX(j))
  box(group,1.5,0,g/2,3,H+6,g*.94,board)
  // Curved paper surfaces and cut edges, measured in mm.
  let verts=[],colors=[],uv=[],faces=[]
@@ -95,7 +98,7 @@ function draw(){
  camera.position.sub(center).setLength(d/zoom).add(center);renderer.render(scene,camera);$('percent').textContent=Math.round(zoom*100)+'%'
 }
 function resize(){let w=stage.clientWidth,h=stage.clientHeight;camera.aspect=w/h;camera.updateProjectionMatrix();renderer.setPixelRatio(Math.min(2,devicePixelRatio));renderer.setSize(w,h);draw()}
-function view(v){el=v===90?89.99:v===15?14:54;az=v===90?0:v===15?20:-19;zoom=1
+function view(v){if(v!==-1)back=false;el=v===90?89.99:v===15?14:54;az=v===90?0:v===15?20:-19;zoom=1
  if(v!==-1)$('angle').value=v===0?0:180
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',+b.dataset.a===v));build()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>view(+b.dataset.a))
@@ -118,8 +121,8 @@ $('save').onclick=()=>{let w=parseInt($('res').value);renderer.setPixelRatio(1);
 function size(square,n){W=square?300:210;H=square?300:297;N=n;$('pages').value=N;spread=2
  $('sq').classList.toggle('active',square);$('a4').classList.toggle('active',!square)
  $('preset').selectedIndex=square&&N===144?0:square&&N===70?1:!square&&N===68?2:3}
-function detach(){version++;pdf?.destroy();pdf=null;slots=[];$('info').textContent='Файлы остаются на устройстве'}
-function preset(i){if(i===3)return;detach();size(i!==2,[144,70,68][i]);keys.forEach(k=>assign(k,demo[k]));view(180)}
+function detach(){back=false;assign('back',null);version++;pdf?.loadingTask.destroy();$('msg').textContent='';pdf=null;slots=[];$('info').textContent='Файлы остаются на устройстве'}
+function preset(i){if(i===3)return;let was=pdf;detach();size(i!==2,[144,70,68][i]);if(was)keys.forEach(k=>assign(k,demo[k]));view(180)}
 $('preset').onchange=e=>preset(e.target.selectedIndex)
 $('sq').onclick=()=>preset(0);$('a4').onclick=()=>preset(2)
 $('pages').onchange=e=>{let old=spread;detach();size(W===300,T.MathUtils.clamp(Math.round(+e.target.value/2)*2,8,256));spread=Math.min(old,N-2);build()}
@@ -142,27 +145,29 @@ async function show(){
  let c=document.createElement('canvas');c.width=Math.round(viewport.width);c.height=Math.round(viewport.height)
  await p.render({canvasContext:c.getContext('2d'),viewport}).promise;cache.set(page,c);p.cleanup()}
  let src=cache.get(page),b=bleed?Math.round(src.height*3/303):0,c=document.createElement('canvas');c.width=Math.round((src.width-2*b)/(half===null?1:2));c.height=src.height-2*b;c.getContext('2d').drawImage(src,-b-(half||0)*c.width,-b);return c}
+ if(!textures.cover){let face=await render(slots[0]);if(id!==version)return;assign('cover',face);cache.clear();let last=await render(slots[N-1]);if(id!==version)return;assign('back',last);cache.clear()}
  let l=await render(slots[spread-1]),r=await render(slots[spread]);if(id!==version)return
  assign('left',l);assign('right',r);build()
  }catch(err){if(id===version)$('info').textContent='Не удалось прочитать разворот';console.error(err)}
  finally{if(id===version)$('msg').textContent=''}
 }
-for(let [k,d] of [['prev',-2],['next',2]])$(k).onclick=()=>{spread=T.MathUtils.clamp(spread+d,2,N-2);$('angle').value=180;show()}
+$('jump').onchange=e=>{let num=+e.target.value;if(num===1||num===N){view(0);back=num===N;build();$('jump').value=num;return}spread=T.MathUtils.clamp(Math.floor(+e.target.value/2)*2,2,N-2);view(180);show()}
+for(let [k,d] of [['prev',-2],['next',2]])$(k).onclick=()=>{spread=T.MathUtils.clamp(spread+d,2,N-2);view(180);show()}
 $('load').onclick=()=>$('pdf').click()
 $('pdf').onchange=async e=>{
  let f=e.target.files[0];if(!f)return;e.target.value='';$('msg').textContent='Читаю PDF…'
  try{
  const lib=await import('./pdf.min.mjs');lib.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.min.mjs',import.meta.url).href
- let doc=await lib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise,list=[],square
+ let doc=await lib.getDocument({data:await f.arrayBuffer(),wasmUrl:new URL('.',import.meta.url).href,isEvalSupported:false}).promise,list=[],square
  for(let i=1;i<=doc.numPages;i++){
  let p=await doc.getPage(i),{width:w,height:h}=p.getViewport({scale:1}),ratio=w/h
  let wide=ratio>1.2,bleed=Math.abs(h*25.4/72-303)<.6
  if(i===1)square=(wide?ratio/2:ratio)>.86
  for(let half of wide?[0,1]:[null])list.push({page:i,half,bleed})
  }
- if(list.length>256){doc.destroy();throw Error('Максимум 256 страниц')}
+ if(list.length>256){doc.loadingTask.destroy();throw Error('Максимум 256 страниц')}
  detach();pdf=doc;slots=list;size(square,Math.max(8,2*Math.ceil(list.length/2)))
- $('info').textContent=doc.numPages+' стр. PDF · '+list.length+' полос'+(N>list.length?' + '+(N-list.length)+' пуст.':'')
+ $('info').textContent=doc.numPages+' стр. PDF · '+list.length+(list.length%10===1?' полоса':list.length%10>=2&&list.length%10<=4?' полосы':' полос')+(N>list.length?' + '+(N-list.length)+' пуст.':'')
  assign('cover',null);view(180);await show()
  }catch(err){console.error(err);$('info').textContent=err.message.slice(0,90)}
  finally{$('msg').textContent=''}
